@@ -2247,12 +2247,19 @@ def count_tokens_approximately(
     last_ai_total_tokens: int | None = None
     approx_at_last_ai: float | None = None
 
-    # Count tokens for tools if provided
+    # Count tokens for tools if provided. For ChildTool instances the char count
+    # is served from _openai_function_chars (a cached_property invalidated by
+    # ChildTool.__setattr__ on schema-affecting field mutations). For plain dicts
+    # or other tool-like objects we fall back to a fresh json.dumps.
     if tools:
         tools_chars = 0
         for tool in tools:
-            tool_dict = tool if isinstance(tool, dict) else convert_to_openai_tool(tool)
-            tools_chars += len(json.dumps(tool_dict))
+            if isinstance(tool, dict):
+                tools_chars += len(json.dumps(tool))
+            elif hasattr(tool, "_openai_function_chars"):
+                tools_chars += tool._openai_function_chars
+            else:
+                tools_chars += len(json.dumps(convert_to_openai_tool(tool)))
         token_count += math.ceil(tools_chars / chars_per_token)
 
     for message in converted_messages:

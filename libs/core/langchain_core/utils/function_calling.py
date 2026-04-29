@@ -340,20 +340,22 @@ def _format_tool_to_openai_function(tool: BaseTool) -> FunctionDescription:
     is_simple_oai_tool = (
         isinstance(tool, langchain_core.tools.simple.Tool) and not tool.args_schema
     )
-    if tool.tool_call_schema and not is_simple_oai_tool:
-        if isinstance(tool.tool_call_schema, dict):
+    schema = tool.tool_call_schema
+    if schema and not is_simple_oai_tool:
+        if isinstance(schema, dict):
             return _convert_json_schema_to_openai_function(
-                tool.tool_call_schema, name=tool.name, description=tool.description
+                schema, name=tool.name, description=tool.description
             )
-        if issubclass(tool.tool_call_schema, (BaseModel, BaseModelV1)):
+        elif issubclass(schema, (BaseModel, BaseModelV1)):
             return _convert_pydantic_to_openai_function(
-                tool.tool_call_schema, name=tool.name, description=tool.description
+                schema, name=tool.name, description=tool.description
             )
-        error_msg = (
-            f"Unsupported tool call schema: {tool.tool_call_schema}. "
-            "Tool call schema must be a JSON schema dict or a Pydantic model."
-        )
-        raise ValueError(error_msg)
+        else:
+            error_msg = (
+                f"Unsupported tool call schema: {schema}. "
+                "Tool call schema must be a JSON schema dict or a Pydantic model."
+            )
+            raise ValueError(error_msg)
     return {
         "name": tool.name,
         "description": tool.description,
@@ -443,7 +445,10 @@ def convert_to_openai_function(
             "dict", _convert_typed_dict_to_openai_function(cast("type", function))
         )
     elif isinstance(function, langchain_core.tools.base.BaseTool):
-        oai_function = cast("dict", _format_tool_to_openai_function(function))
+        # _openai_function_dict is a cached_property on ChildTool that calls
+        # _format_tool_to_openai_function; going through it here ensures the
+        # result is cached on the tool for the lifetime of the instance.
+        oai_function = cast("dict", function._openai_function_dict)  # type: ignore[attr-defined]
     elif callable(function):
         oai_function = cast(
             "dict", _convert_python_function_to_openai_function(function)
